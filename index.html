@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KIGO Check">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<title>KIGO Open & Close</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact service-floor tool; few hues, large tap targets.
+   IDEA: a Japanese wall calendar the whole team signs; a finished day gets a vermilion hanko.
+   PICTURE: the month grid, each day carrying two thin progress strokes (opening / closing).
+   COLOUR/TYPE: white ground, sumi ink, ai indigo = opening, sumi = closing, shu vermilion seal. Shippori Mincho dates, Zen Kaku Gothic text.
+   LAYOUT: top bar, month heading, full-width grid; day and settings open as full-screen sheets. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--paper:light-dark(#f3f3f0,#1d1d1c);--ink:light-dark(#1a1917,#eceae5);--mute:light-dark(#6a675f,#a3a098);--line:light-dark(#e2e0da,#32312e);--ai:light-dark(#22375a,#8eaad8);--shu:light-dark(#c8321f,#ff6a52);--shubg:light-dark(#fbeae6,#3a1913);--okbg:light-dark(#e8eef7,#1b2433)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ai);outline-offset:2px}
+input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:0 12px;width:100%}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.btn{min-height:46px;padding:0 18px;border-radius:12px;font-weight:700;background:var(--ink);color:var(--bg);white-space:nowrap}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px;border-radius:10px}
+.btn.red{background:var(--shu);color:#fff}
+.lnk{color:var(--ai);text-decoration:underline;font-size:14px;min-height:44px}
+.err{color:var(--shu);font-size:14px}
+.ok{color:var(--ai);font-size:14px}
+</style>
+</head>
+<body>
+
+<style>
+.gate{min-height:100svh;display:grid;place-items:center;padding:24px 16px}
+.card{width:min(420px,100%);display:grid;gap:14px}
+.seal{width:64px;height:64px;border-radius:50%;border:3px solid var(--shu);color:var(--shu);display:grid;place-items:center;font:800 26px/1 "Shippori Mincho B1",serif;transform:rotate(-10deg)}
+.card h1{margin:0;font:800 clamp(30px,8vw,40px)/1.05 "Shippori Mincho B1",serif}
+.card h2{margin:0;font:800 24px/1.15 "Shippori Mincho B1",serif}
+.card p{margin:0;color:var(--mute);font-size:15px}
+.card label{display:grid;gap:4px;font-size:14px;font-weight:500}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--paper);border-radius:12px;padding:4px}
+.tabs button{min-height:44px;border-radius:9px;font-weight:700}
+.tabs button.on{background:var(--bg);box-shadow:0 1px 3px #0003}
+.row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.langfix{position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px}
+</style>
+<div id="vLoad" class="gate"><div class="card" style="justify-items:center;text-align:center"><div class="seal">✓</div><p id="loadMsg">読み込み中…</p></div></div>
+
+<div id="vSetup" class="gate" hidden><div class="card"><div class="seal">!</div><h2>Firebase not configured</h2><p>Paste your Firebase web config into <code>firebaseConfig</code> at the top of the script in index.html, then upload it again.</p></div></div>
+
+<div id="vAuth" class="gate" hidden>
+  <form class="card" id="authF" novalidate>
+    <div class="seal">✓</div>
+    <h1 id="aTitle">KIGO</h1>
+    <p data-t="authLead"></p>
+    <div class="tabs" id="aTabs"><button type="button" data-m="in" class="on" data-t="signin"></button><button type="button" data-m="up" data-t="signup"></button></div>
+    <label id="fName" hidden><span data-t="name"></span><input id="aName" autocomplete="name" maxlength="60"></label>
+    <label><span data-t="email"></span><input id="aEmail" type="email" autocomplete="email" inputmode="email" maxlength="120"></label>
+    <label><span data-t="password"></span><input id="aPass" type="password" autocomplete="current-password" minlength="6"></label>
+    <span id="aErr" class="err" hidden></span>
+    <button class="btn" id="aGo"></button>
+    <button type="button" class="lnk" id="aForgot" data-t="forgot" style="justify-self:start"></button>
+  </form>
+</div>
+
+<div id="vVerify" class="gate" hidden><div class="card">
+  <div class="seal">@</div><h2 data-t="verifyT"></h2><p id="verifyP"></p>
+  <span id="vMsg" class="err" hidden></span>
+  <div class="row2"><button class="btn" id="vDone" data-t="verifyDone"></button><button class="btn ghost" id="vResend" data-t="resend"></button></div>
+  <button class="lnk" data-out data-t="signout" style="justify-self:start"></button>
+</div></div>
+
+<div id="vFirst" class="gate" hidden><div class="card">
+  <div class="seal">主</div><h2 data-t="firstT"></h2><p data-t="firstP"></p>
+  <span id="fErr" class="err" hidden></span>
+  <button class="btn" id="fGo" data-t="firstGo"></button>
+  <button class="lnk" data-out data-t="signout" style="justify-self:start"></button>
+</div></div>
+
+<div id="vPending" class="gate" hidden><div class="card">
+  <div class="seal">待</div><h2 data-t="pendT"></h2><p id="pendP"></p>
+  <button class="lnk" data-out data-t="signout" style="justify-self:start"></button>
+</div></div>
+
+<div id="vDenied" class="gate" hidden><div class="card">
+  <div class="seal">×</div><h2 data-t="denyT"></h2><p data-t="denyP"></p>
+  <button class="lnk" data-out data-t="signout" style="justify-self:start"></button>
+</div></div>
+
+<button id="langG" class="btn ghost sm langfix" hidden>EN</button>
+
+<div id="vApp" hidden>
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px max(4vw,14px);border-bottom:1px solid var(--line)}
+.brand b{display:block;font:800 22px/1.1 "Shippori Mincho B1",serif;letter-spacing:.04em}
+.brand span{font-size:13px;color:var(--mute)}
+.tools{display:flex;gap:6px;align-items:center}
+.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;font-size:26px;line-height:1;position:relative}
+.icon svg{width:22px;height:22px}
+.badge{position:absolute;top:4px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--shu);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}
+.me{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px 0 4px;border-radius:999px;background:var(--paper);font-size:14px;max-width:38vw}
+.me i{flex:none;width:32px;height:32px;border-radius:50%;background:var(--ai);color:var(--bg);display:grid;place-items:center;font-style:normal;font-weight:700}
+.me span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{max-width:760px;margin:0 auto;padding:16px max(4vw,10px) 48px}
+.mhead{display:flex;align-items:center;gap:2px;margin-bottom:10px}
+.mhead h1{flex:1;margin:0 4px;font:800 clamp(28px,7vw,42px)/1.05 "Shippori Mincho B1",serif}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.wk div{text-align:center;font-size:13px;color:var(--mute);padding:4px 0}
+.wk div:first-child{color:var(--shu)}
+.day{aspect-ratio:1/1.18;border-radius:12px;background:var(--paper);display:flex;flex-direction:column;justify-content:space-between;padding:6px 6px 8px;text-align:left;position:relative;transition:transform .12s}
+.day:active{transform:scale(.96)}
+.day .n{font:700 clamp(15px,3.8vw,20px)/1 "Shippori Mincho B1",serif}
+.blank{background:none}
+.today{box-shadow:inset 0 0 0 2px var(--ink)}
+.future .n{color:var(--mute)}
+.bars{display:grid;gap:3px}
+.bars i{display:block;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.bars b{display:block;height:100%;background:var(--ai)}
+.bars .c b{background:var(--ink)}
+.stamp{position:absolute;top:5px;right:5px;width:clamp(18px,5vw,24px);height:clamp(18px,5vw,24px);border-radius:50%;border:2px solid var(--shu);color:var(--shu);display:grid;place-items:center;font-size:11px;font-weight:700;transform:rotate(-12deg)}
+.flag{position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--shu)}
+.legend{display:flex;gap:8px 18px;flex-wrap:wrap;margin-top:14px;font-size:13px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:18px;height:5px;border-radius:3px;background:var(--ai)}
+.legend em{font-style:normal}
+.status{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:var(--shubg);font-size:14px}
+</style>
+<header class="top">
+  <div class="brand"><b id="rname">KIGO</b><span data-t="tag"></span></div>
+  <div class="tools">
+    <button id="gear" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span id="pendBadge" class="badge" hidden></span></button>
+    <button id="meBtn" class="me"><i id="meIni">?</i><span id="meName"></span></button>
+  </div>
+</header>
+<main>
+  <div class="mhead">
+    <button id="prev" class="icon" aria-label="Previous month">‹</button>
+    <h1 id="mtitle"></h1>
+    <button id="next" class="icon" aria-label="Next month">›</button>
+    <button id="todayBtn" class="btn ghost sm" data-t="today"></button>
+  </div>
+  <div class="grid wk" id="wk"></div>
+  <div class="grid" id="cal"></div>
+  <div class="legend">
+    <span><i></i><em data-t="legO"></em></span>
+    <span><i style="background:var(--ink)"></i><em data-t="legC"></em></span>
+    <span><b class="stamp" style="position:static;width:18px;height:18px;font-size:10px">✓</b><em data-t="legD"></em></span>
+    <span><i style="width:8px;height:8px;border-radius:50%;background:var(--shu)"></i><em data-t="legF"></em></span>
+  </div>
+  <p id="status" class="status" hidden></p>
+</main>
+</div>
+
+<style>
+.sheet{position:fixed;inset:0;background:var(--bg);overflow-y:auto;z-index:10;animation:up .22s ease-out;padding-top:env(safe-area-inset-top)}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+.sin{max-width:640px;margin:0 auto;padding:6px max(4vw,14px) 120px}
+.shead{display:flex;align-items:center;gap:2px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:1}
+.shead h2{flex:1;margin:0;text-align:center;font:800 clamp(22px,5.5vw,30px)/1.1 "Shippori Mincho B1",serif}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--paper);border-radius:12px;padding:4px;margin:8px 0 10px}
+.seg.three{grid-template-columns:1fr 1fr 1fr}
+.seg button{min-height:46px;border-radius:9px;font-weight:700;font-size:15px}
+.seg button.on{background:var(--bg);box-shadow:0 1px 3px #0003}
+.seg span{font-weight:500;color:var(--mute);margin-left:6px;white-space:nowrap}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-bottom:4px}
+.prog i{display:block;height:100%;background:var(--ai);transition:width .25s}
+.prog.c i{background:var(--ink)}
+.items{list-style:none;margin:0;padding:0}
+.row{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;padding:14px 4px;border-bottom:1px solid var(--line);min-height:62px}
+.box{flex:none;width:30px;height:30px;border-radius:8px;border:2px solid var(--mute);display:grid;place-items:center;transition:background .15s}
+.box svg{width:20px;height:20px}
+.row.on .box{border-color:var(--shu);background:var(--shu);color:#fff}
+.row .t{display:block;font-weight:500;padding-top:3px}
+.row.on .t{color:var(--mute)}
+.meta{display:block;font-size:13px;color:var(--shu);margin-top:3px;font-weight:700}
+.meta small{display:block;color:var(--mute);font-weight:400;overflow-wrap:anywhere}
+.note{color:var(--mute);font-size:14px;margin:16px 4px}
+</style>
+<div id="sheet" class="sheet" hidden role="dialog" aria-modal="true">
+  <div class="sin">
+    <div class="shead">
+      <button id="dclose" class="icon" aria-label="Close">×</button>
+      <button id="dprev" class="icon" aria-label="Previous day">‹</button>
+      <h2 id="dtitle"></h2>
+      <button id="dnext" class="icon" aria-label="Next day">›</button>
+      <span style="width:44px"></span>
+    </div>
+    <div class="seg" id="seg">
+      <button data-l="open" class="on"><b data-t="open"></b><span id="cntO"></span></button>
+      <button data-l="close"><b data-t="close"></b><span id="cntC"></span></button>
+    </div>
+    <div class="prog" id="prog"><i id="pbar"></i></div>
+    <ul id="items" class="items"></ul>
+    <p id="dnote" class="note" hidden></p>
+  </div>
+</div>
+
+<style>
+.ed h4{margin:22px 0 8px;font-size:16px}
+.ed ol{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.ed ol li{display:grid;grid-template-columns:minmax(0,1fr) 40px 40px 40px;gap:4px;align-items:center}
+.ed ol li button{height:44px;border-radius:10px;background:var(--paper);font-size:18px}
+.addr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:6px}
+.mem{list-style:none;padding:0;margin:0}
+.mem li{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.mem .who{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.mem .who b{font-weight:700}
+.mem small{display:block;color:var(--mute);overflow-wrap:anywhere;font-size:13px}
+.role{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--okbg);color:var(--ai)}
+.role.o{background:var(--shubg);color:var(--shu)}
+.empty{color:var(--mute);font-size:14px;padding:8px 0}
+.savebar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:10px;z-index:30;font-size:14px;width:max-content;max-width:calc(100vw - 24px)}
+.toast button{min-height:40px;padding:0 14px;border-radius:10px;color:var(--bg);font-weight:700;text-decoration:underline}
+</style>
+<div id="set" class="sheet" hidden role="dialog" aria-modal="true">
+  <div class="sin ed">
+    <div class="shead"><button id="setX" class="icon" aria-label="Close">×</button><h2 data-t="settings"></h2><span style="width:44px"></span></div>
+    <div class="seg three" id="stabs"><button data-s="items" class="on" data-t="tItems"></button><button data-s="mem"><b data-t="tMem"></b><span id="stPend"></span></button><button data-s="acc" data-t="tAcc"></button></div>
+
+    <section id="sItems">
+      <label style="display:grid;gap:4px;font-weight:500"><span data-t="rname"></span><input id="inR" maxlength="40"></label>
+      <h4 data-t="open"></h4><ol id="ed_open"></ol>
+      <div class="addr"><input id="add_open" data-ph="addP"><button class="btn" data-add="open">＋</button></div>
+      <h4 data-t="close"></h4><ol id="ed_close"></ol>
+      <div class="addr"><input id="add_close" data-ph="addP"><button class="btn" data-add="close">＋</button></div>
+      <div class="savebar" id="itemBar"><span id="setErr" class="err" style="margin-right:auto" hidden></span><button id="setS" class="btn" data-t="save"></button></div>
+    </section>
+
+    <section id="sMem" hidden>
+      <div id="pendBox"><h4 data-t="pending"></h4><ul id="pendList" class="mem"></ul></div>
+      <h4 data-t="members"></h4><ul id="memList" class="mem"></ul>
+      <div id="remBox"><h4 data-t="removed"></h4><ul id="remList" class="mem"></ul></div>
+      <p class="note" data-t="memNote"></p>
+    </section>
+
+    <section id="sAcc" hidden>
+      <h4 data-t="name"></h4>
+      <div class="addr"><input id="accName" maxlength="60"><button class="btn" id="accSave" data-t="save"></button></div>
+      <span id="accMsg" class="ok" hidden></span>
+      <h4 data-t="email"></h4><p id="accEmail" style="margin:0;overflow-wrap:anywhere"></p>
+      <h4 data-t="language"></h4>
+      <div class="row2"><button class="btn ghost" data-lang="ja">日本語</button><button class="btn ghost" data-lang="en">English</button></div>
+      <h4></h4>
+      <button class="btn ghost" data-out data-t="signout"></button>
+    </section>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden><span id="tmsg"></span><button id="undo" data-t="undo"></button></div>
+
+<script>
+// shown only if the Firebase modules never load
+setTimeout(()=>{if(!window.__booted){const m=document.getElementById('loadMsg');if(m)m.textContent='接続できません。通信状況を確認して再読み込みしてください。 / Can’t connect. Check your connection and reload.'}},15000);
+</script>
+<script type="module">
+// ======== 1. PASTE YOUR FIREBASE WEB CONFIG HERE ========
+const firebaseConfig = {
+  apiKey: "AIzaSyAFRcqMg7DJ2JCeGvWwZ0bH6mU0ZgG4An4",
+  authDomain: "kigo-147f7.firebaseapp.com",
+  projectId: "kigo-147f7",
+  storageBucket: "kigo-147f7.firebasestorage.app",
+  messagingSenderId: "597458707925",
+  appId: "1:597458707925:web:e939d2ee6e73844118095c",
+  measurementId: "G-C83YLGXF1C"
+};
+// ========================================================
+
+const V='10.12.2',B=`https://www.gstatic.com/firebasejs/${V}/`;
+const $=id=>document.getElementById(id);
+window.__booted=true;
+if(firebaseConfig.apiKey.startsWith('PASTE')){show('vSetup');throw new Error('Firebase config missing')}
+
+const {initializeApp}=await import(B+'firebase-app.js');
+const A=await import(B+'firebase-auth.js');
+const F=await import(B+'firebase-firestore.js');
+const app=initializeApp(firebaseConfig);
+const auth=A.getAuth(app);
+let db;try{db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch(e){db=F.getFirestore(app)}
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ds=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const todayS=()=>ds(new Date());
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+const DEFAULT_TPL={name:'KIGO',
+ open:['Lights, AC & music set to service levels','Reservation list reviewed — allergies, VIPs, occasions','Pre-shift briefing done (specials, 86 items, allergens)','Grooming & uniform check','Tables set and aligned, chairs straight','Glassware & cutlery polished and spot-checked','Counter & sushi bar seating wiped and set','Sake & wine stock checked, by-the-glass bottles dated','Fridge & wine cellar temperatures logged','POS & card terminals on and tested','Entrance, podium & menus clean','Opening float counted'].map((text,i)=>({id:'o'+pad(i+1),text})),
+ close:['Last orders confirmed with kitchen','All checks closed & settled in POS','Cash & float counted and secured','Opened sake & wine sealed, dated, stored','Fridges closed, temperatures logged','Tables cleared and reset for next service','Glassware & cutlery returned to stations','Linen counted and sent','Candles out, heat sources off','POS, terminals & music off','Lights & AC to night mode','Doors locked, keys returned & logbook signed'].map((text,i)=>({id:'c'+pad(i+1),text}))};
+
+const T={
+ja:{tag:'開店・閉店チェックリスト',today:'今日',open:'オープン',close:'クローズ',wk:['日','月','火','水','木','金','土'],
+ authLead:'利用にはメンバー登録とオーナーの承認が必要です。',signin:'ログイン',signup:'新規登録',name:'名前',email:'メールアドレス',password:'パスワード（6文字以上）',forgot:'パスワードを忘れた場合',
+ goIn:'ログイン',goUp:'登録して承認を申請',resetSent:'パスワード再設定のメールを送信しました。',needEmail:'メールアドレスを入力してください。',
+ verifyT:'メールアドレスの確認',verifyP:e=>`${e} に確認メールを送りました。メール内のリンクを開いてから、下のボタンを押してください。届かない場合は迷惑メールフォルダも確認してください。`,verifyDone:'確認しました',resend:'再送信',notYet:'まだ確認が完了していません。',resent:'再送信しました。',
+ firstT:'最初のオーナーとして開始',firstP:'まだオーナーがいません。このアカウントを最初のオーナーとして設定し、標準のチェック項目を作成します。',firstGo:'オーナーとして開始',
+ pendT:'承認待ちです',pendP:e=>`${e} で申請しました。オーナーが承認すると、この画面が自動で切り替わります。`,denyT:'アクセスできません',denyP:'このアカウントは承認されていないか、メンバーから外されています。オーナーに確認してください。',
+ signout:'ログアウト',save:'保存',cancel:'キャンセル',settings:'設定',tItems:'項目',tMem:'メンバー',tAcc:'アカウント',rname:'店名',addP:'項目を追加',
+ pending:'承認待ち',members:'メンバー',removed:'外したメンバー',noPend:'承認待ちはありません。',approve:'承認',reject:'拒否',makeOwner:'オーナーにする',makeMember:'オーナーを外す',remove:'外す',restore:'戻す',
+ owner:'オーナー',member:'メンバー',you:'あなた',memNote:'承認されたメンバーは全員、チェックと項目の編集ができます。承認・オーナーの任命・メンバーの除外はオーナーだけが行えます。',
+ lastOwner:'オーナーが1人だけのため外せません。先に別の人をオーナーにしてください。',confRemove:n=>`${n} さんをメンバーから外しますか？`,confOwner:n=>`${n} さんをオーナーにしますか？承認やメンバー管理ができるようになります。`,confSelf:'自分のオーナー権限を外しますか？',
+ language:'言語',savedOk:'保存しました',future:'未来の日付はまだチェックできません。',empty:'チェック項目がまだありません。設定の「項目」から追加してください。',
+ checked:'チェックしました',unchecked:'チェックを外しました',undo:'元に戻す',offline:'オフラインです。チェックは端末に保存され、接続が戻ると同期されます。',fail:'保存できませんでした。',emptyItem:'空欄の項目があります。',
+ legO:'オープン進捗',legC:'クローズ進捗',legD:'両方完了',legF:'未完了の記録あり',
+ eInvalid:'メールアドレスかパスワードが正しくありません。',eInUse:'このメールアドレスは登録済みです。ログインしてください。',eWeak:'パスワードは6文字以上にしてください。',eEmail:'メールアドレスの形式が正しくありません。',eMany:'試行回数が多すぎます。しばらく待ってから再度お試しください。',eNet:'通信できません。接続を確認してください。',eName:'名前を入力してください。',eOther:'エラーが発生しました。',
+ month:(y,m)=>`${y}年${m+1}月`,dt:d=>`${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`},
+en:{tag:'Opening & closing checklist',today:'Today',open:'Opening',close:'Closing',wk:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],
+ authLead:'Register, then an owner approves your access.',signin:'Sign in',signup:'Register',name:'Name',email:'Email',password:'Password (6+ characters)',forgot:'Forgot password?',
+ goIn:'Sign in',goUp:'Register & request access',resetSent:'Password reset email sent.',needEmail:'Enter your email first.',
+ verifyT:'Confirm your email',verifyP:e=>`We sent a link to ${e}. Open it, then tap the button below. Check spam if it hasn’t arrived.`,verifyDone:'I’ve confirmed',resend:'Resend',notYet:'Not confirmed yet.',resent:'Sent again.',
+ firstT:'Start as the first owner',firstP:'There is no owner yet. This account becomes the first owner and the standard checklist is created.',firstGo:'Start as owner',
+ pendT:'Waiting for approval',pendP:e=>`Requested as ${e}. This screen switches automatically once an owner approves you.`,denyT:'No access',denyP:'This account hasn’t been approved or was removed. Please ask an owner.',
+ signout:'Sign out',save:'Save',cancel:'Cancel',settings:'Settings',tItems:'Items',tMem:'Members',tAcc:'Account',rname:'Restaurant name',addP:'Add an item',
+ pending:'Waiting for approval',members:'Members',removed:'Removed',noPend:'No one is waiting.',approve:'Approve',reject:'Decline',makeOwner:'Make owner',makeMember:'Remove owner role',remove:'Remove',restore:'Restore',
+ owner:'Owner',member:'Member',you:'you',memNote:'Every approved member can tick items and edit the checklist. Only owners approve people, appoint owners and remove members.',
+ lastOwner:'You are the only owner. Make someone else an owner first.',confRemove:n=>`Remove ${n} from the team?`,confOwner:n=>`Make ${n} an owner? They will be able to approve and manage members.`,confSelf:'Give up your owner role?',
+ language:'Language',savedOk:'Saved',future:'Future dates can’t be checked yet.',empty:'No checklist items yet. Add them under Settings › Items.',
+ checked:'Checked',unchecked:'Unchecked',undo:'Undo',offline:'Offline. Ticks are saved on this phone and sync when you reconnect.',fail:'Couldn’t save.',emptyItem:'Some items are blank.',
+ legO:'Opening progress',legC:'Closing progress',legD:'Both complete',legF:'Started, not finished',
+ eInvalid:'Wrong email or password.',eInUse:'This email is already registered. Please sign in.',eWeak:'Use at least 6 characters.',eEmail:'That email address isn’t valid.',eMany:'Too many attempts. Wait a moment and try again.',eNet:'No connection. Check your network.',eName:'Enter your name.',eOther:'Something went wrong.',
+ month:(y,m)=>new Date(y,m,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'}),dt:d=>d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}
+};
+let lang=store.get('lang')||((navigator.language||'').startsWith('ja')?'ja':'en');
+const t=()=>T[lang];
+
+// ---------- state ----------
+let fbUser=null,meDoc=null,users={},tpl=null,tplReady=false,days={},vy,vm,subKey='',sel=null,list=new Date().getHours()<5?'close':'open';
+let unsubs=[],unsubMonth=null,lastUndo=null,toastT=0,draft=null,mode='in',sTab='items',online=navigator.onLine;
+{const n=new Date();vy=n.getFullYear();vm=n.getMonth()}
+const isOwner=()=>!!meDoc&&meDoc.status==='approved'&&meDoc.role==='owner';
+
+function show(id){for(const v of['vLoad','vSetup','vAuth','vVerify','vFirst','vPending','vDenied','vApp'])$(v).hidden=v!==id;$('langG').hidden=id==='vApp'||id==='vLoad'}
+function applyLang(){
+  const tt=t();document.documentElement.lang=lang;$('langG').textContent=lang==='ja'?'EN':'日本語';
+  document.querySelectorAll('[data-t]').forEach(e=>{const v=tt[e.dataset.t];if(typeof v==='string')e.textContent=v});
+  document.querySelectorAll('[data-ph]').forEach(e=>e.placeholder=tt[e.dataset.ph]);
+  $('aGo').textContent=mode==='in'?tt.goIn:tt.goUp;
+  if(fbUser){$('verifyP').textContent=tt.verifyP(fbUser.email);$('pendP').textContent=tt.pendP(fbUser.email)}
+  renderAll();
+}
+const errMsg=e=>{const c=(e&&e.code)||'',tt=t();return /invalid-credential|wrong-password|user-not-found/.test(c)?tt.eInvalid:/email-already-in-use/.test(c)?tt.eInUse:/weak-password/.test(c)?tt.eWeak:/invalid-email/.test(c)?tt.eEmail:/too-many/.test(c)?tt.eMany:/network/.test(c)?tt.eNet:tt.eOther};
+const showErr=(id,msg)=>{const e=$(id);e.textContent=msg||'';e.hidden=!msg};
+
+// ---------- auth screens ----------
+$('aTabs').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;mode=b.dataset.m;document.querySelectorAll('#aTabs button').forEach(x=>x.classList.toggle('on',x===b));$('fName').hidden=mode!=='up';$('aForgot').hidden=mode!=='in';$('aPass').autocomplete=mode==='up'?'new-password':'current-password';showErr('aErr');applyLang()});
+$('authF').addEventListener('submit',async e=>{
+  e.preventDefault();showErr('aErr');const email=$('aEmail').value.trim(),pass=$('aPass').value,name=$('aName').value.trim();
+  if(mode==='up'&&!name)return showErr('aErr',t().eName);
+  $('aGo').disabled=true;
+  try{
+    if(mode==='up'){const c=await A.createUserWithEmailAndPassword(auth,email,pass);await A.updateProfile(c.user,{displayName:name});store.set('pendingName',name);try{await A.sendEmailVerification(c.user)}catch(x){}}
+    else await A.signInWithEmailAndPassword(auth,email,pass);
+  }catch(x){showErr('aErr',errMsg(x))}
+  $('aGo').disabled=false;
+});
+$('aForgot').onclick=async()=>{const email=$('aEmail').value.trim();if(!email)return showErr('aErr',t().needEmail);try{await A.sendPasswordResetEmail(auth,email);showErr('aErr',t().resetSent)}catch(x){showErr('aErr',errMsg(x))}};
+$('vDone').onclick=async()=>{const u=auth.currentUser;if(!u)return;$('vDone').disabled=true;try{await u.reload();if(auth.currentUser.emailVerified){await auth.currentUser.getIdToken(true);await route(auth.currentUser)}else showErr('vMsg',t().notYet)}catch(x){showErr('vMsg',errMsg(x))}$('vDone').disabled=false};
+$('vResend').onclick=async()=>{try{await A.sendEmailVerification(auth.currentUser);showErr('vMsg',t().resent)}catch(x){showErr('vMsg',errMsg(x))}};
+document.addEventListener('click',e=>{if(e.target.closest('[data-out]')){closeAll();A.signOut(auth)}});
+$('langG').onclick=()=>{lang=lang==='ja'?'en':'ja';store.set('lang',lang);applyLang()};
+
+function stopAll(){unsubs.forEach(f=>f());unsubs=[];if(unsubMonth)unsubMonth();unsubMonth=null;subKey='';meDoc=null;users={};tpl=null;tplReady=false;days={}}
+A.onAuthStateChanged(auth,u=>{stopAll();fbUser=u;route(u)});
+
+let selfUnsub=null;
+async function route(u){
+  if(selfUnsub){selfUnsub();selfUnsub=null}
+  if(!u){show('vAuth');applyLang();return}
+  if(!u.emailVerified){show('vVerify');applyLang();return}
+  show('vLoad');
+  selfUnsub=F.onSnapshot(F.doc(db,'users',u.uid),async s=>{
+    if(!s.exists()){
+      if(s.metadata.fromCache)return;
+      try{
+        const setup=await F.getDoc(F.doc(db,'meta','setup'));
+        if(!setup.exists()){show('vFirst');applyLang();return}
+        await F.setDoc(F.doc(db,'users',u.uid),{name:(u.displayName||store.get('pendingName')||u.email.split('@')[0]).slice(0,60),email:u.email,status:'pending',role:'member',createdAt:F.serverTimestamp()});
+      }catch(x){$('loadMsg').textContent=errMsg(x)}
+      return;
+    }
+    const d=s.data();const was=meDoc&&meDoc.status;meDoc=d;
+    if(d.status==='approved'){if(was!=='approved')startApp();else renderAll()}
+    else{stopApp();show(d.status==='pending'?'vPending':'vDenied');applyLang()}
+  },x=>{$('loadMsg').textContent=errMsg(x)});
+}
+$('fGo').onclick=async()=>{
+  const u=auth.currentUser;$('fGo').disabled=true;showErr('fErr');
+  try{const b=F.writeBatch(db);b.set(F.doc(db,'users',u.uid),{name:(u.displayName||u.email.split('@')[0]).slice(0,60),email:u.email,status:'approved',role:'owner',createdAt:F.serverTimestamp()});b.set(F.doc(db,'meta','setup'),{ownerUid:u.uid});await b.commit()}
+  catch(x){showErr('fErr',errMsg(x))}
+  $('fGo').disabled=false;
+};
+
+// ---------- app ----------
+function stopApp(){unsubs.forEach(f=>f());unsubs=[];if(unsubMonth)unsubMonth();unsubMonth=null;subKey='';closeAll()}
+function startApp(){
+  stopApp();show('vApp');
+  unsubs.push(F.onSnapshot(F.doc(db,'config','template'),s=>{
+    tpl=s.exists()?norm(s.data()):null;tplReady=!s.metadata.fromCache||s.exists();
+    if(!s.exists()&&!s.metadata.fromCache&&isOwner())F.setDoc(F.doc(db,'config','template'),DEFAULT_TPL).catch(()=>{});
+    renderAll();
+  }));
+  unsubs.push(F.onSnapshot(F.collection(db,'users'),s=>{users={};s.forEach(d=>users[d.id]=d.data());renderAll();if(!$('set').hidden)renderMembers()}));
+  subMonth();applyLang();
+}
+const norm=x=>{const L=a=>Array.isArray(a)?a.filter(i=>i&&i.id).map(i=>({id:String(i.id),text:String(i.text||'')})):[];return{name:String((x&&x.name)||''),open:L(x&&x.open),close:L(x&&x.close)}};
+function subMonth(){
+  const m=`${vy}-${pad(vm+1)}`;if(m===subKey)return;subKey=m;if(unsubMonth)unsubMonth();
+  unsubMonth=F.onSnapshot(F.query(F.collection(db,'days'),F.where('month','==',m)),s=>{const nd={};s.forEach(d=>{const v=d.data();nd[d.id]=v.checks||{}});days=nd;renderAll()},()=>{});
+}
+const pre=l=>l==='open'?'o_':'c_';
+function pct(s,l){const items=(tpl&&tpl[l])||[],ch=days[s]||{};return{d:items.filter(x=>ch[pre(l)+x.id]).length,n:items.length}}
+function hm(at,day){const x=new Date(Number(at));if(isNaN(x))return'';const h=`${pad(x.getHours())}:${pad(x.getMinutes())}`;return ds(x)===day?h:`${x.getMonth()+1}/${x.getDate()} ${h}`}
+const nameOf=(uid,fallback)=>(users[uid]&&users[uid].name)||fallback||'—';
+
+function renderAll(){
+  if($('vApp').hidden)return;
+  $('rname').textContent=(tpl&&tpl.name)||'KIGO';
+  const nm=(meDoc&&meDoc.name)||'';$('meName').textContent=nm;$('meIni').textContent=(nm.trim()[0]||'?').toUpperCase();
+  const pend=Object.values(users).filter(u=>u.status==='pending').length;
+  $('pendBadge').hidden=!(isOwner()&&pend);$('pendBadge').textContent=pend;$('stPend').textContent=isOwner()&&pend?pend:'';
+  const st=$('status');st.textContent=online?'':t().offline;st.hidden=online;
+  renderCal();renderDay();
+}
+function renderCal(){
+  const tt=t();$('mtitle').textContent=tt.month(vy,vm);$('wk').innerHTML=tt.wk.map(w=>`<div>${w}</div>`).join('');
+  const first=new Date(vy,vm,1).getDay(),n=new Date(vy,vm+1,0).getDate(),td=todayS();let h='';
+  for(let i=0;i<first;i++)h+='<div class="day blank"></div>';
+  for(let d=1;d<=n;d++){
+    const s=`${vy}-${pad(vm+1)}-${pad(d)}`,o=pct(s,'open'),c=pct(s,'close'),w=p=>p.n?Math.round(p.d/p.n*100):0;
+    const both=o.n>0&&c.n>0&&o.d===o.n&&c.d===c.n,flag=!both&&s<td&&(o.d+c.d)>0;
+    h+=`<button class="day${s===td?' today':''}${s>td?' future':''}" data-d="${s}" aria-label="${s} ${tt.open} ${o.d}/${o.n} ${tt.close} ${c.d}/${c.n}"><span class="n">${d}</span>${both?'<span class="stamp">✓</span>':flag?'<span class="flag"></span>':''}<span class="bars"><i><b style="width:${w(o)}%"></b></i><i class="c"><b style="width:${w(c)}%"></b></i></span></button>`;
+  }
+  $('cal').innerHTML=h;
+}
+function renderDay(){
+  if(!sel)return;const tt=t(),o=pct(sel,'open'),c=pct(sel,'close');
+  $('dtitle').textContent=tt.dt(parse(sel));$('cntO').textContent=`${o.d}/${o.n}`;$('cntC').textContent=`${c.d}/${c.n}`;
+  document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.l===list));
+  const p=list==='open'?o:c;$('prog').className='prog'+(list==='close'?' c':'');$('pbar').style.width=(p.n?p.d/p.n*100:0)+'%';
+  const items=(tpl&&tpl[list])||[],ch=days[sel]||{},fut=sel>todayS();
+  $('items').innerHTML=items.map(it=>{const v=ch[pre(list)+it.id];
+    return `<li><button class="row${v?' on':''}" data-id="${esc(it.id)}"${fut?' disabled':''}><span class="box">${v?CHECK:''}</span><span><span class="t">${esc(it.text)}</span>${v?`<span class="meta">${esc(nameOf(v.uid,v.name))} · ${esc(hm(v.at,sel))}<small>${esc(v.email||'')}</small></span>`:''}</span></button></li>`}).join('');
+  const note=$('dnote');
+  if(tplReady&&!items.length){note.hidden=false;note.textContent=tt.empty}else if(fut){note.hidden=false;note.textContent=tt.future}else note.hidden=true;
+}
+function openDay(s){sel=s;$('sheet').hidden=false;document.body.style.overflow='hidden';renderDay()}
+function closeDay(){sel=null;$('sheet').hidden=true;if($('set').hidden)document.body.style.overflow=''}
+function closeAll(){sel=null;draft=null;$('sheet').hidden=true;$('set').hidden=true;$('toast').hidden=true;document.body.style.overflow=''}
+function shiftDay(n){const d=parse(sel);d.setDate(d.getDate()+n);sel=ds(d);if(d.getFullYear()!==vy||d.getMonth()!==vm){vy=d.getFullYear();vm=d.getMonth();subMonth()}renderAll()}
+function shiftMonth(n){const d=new Date(vy,vm+n,1);vy=d.getFullYear();vm=d.getMonth();subMonth();renderAll()}
+
+function writeCheck(date,key,val){
+  F.setDoc(F.doc(db,'days',date),{date,month:date.slice(0,7),checks:{[key]:val||F.deleteField()}},{merge:true}).catch(()=>toast(t().fail,false));
+}
+function toggle(id){
+  if(!sel||sel>todayS()||!fbUser)return;
+  const key=pre(list)+id,it=((tpl&&tpl[list])||[]).find(x=>x.id===id),cur=(days[sel]||{})[key]||null;
+  const val=cur?null:{uid:fbUser.uid,name:(meDoc&&meDoc.name)||'',email:fbUser.email,at:Date.now(),text:it?it.text:''};
+  writeCheck(sel,key,val);
+  try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}
+  lastUndo={date:sel,key,prev:cur};toast(val?t().checked:t().unchecked,true);
+}
+function toast(msg,undo){$('tmsg').textContent=msg;$('undo').hidden=!undo;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true;lastUndo=null},4500)}
+$('undo').onclick=()=>{if(lastUndo){const u=lastUndo;lastUndo=null;writeCheck(u.date,u.key,u.prev)}$('toast').hidden=true};
+
+// ---------- settings ----------
+function openSet(tab){
+  draft=norm(tpl||{});$('inR').value=draft.name||'KIGO';showErr('setErr');renderEd();
+  $('accName').value=(meDoc&&meDoc.name)||'';$('accEmail').textContent=fbUser?fbUser.email:'';$('accMsg').hidden=true;
+  setTab(tab||(isOwner()&&Object.values(users).some(u=>u.status==='pending')?'mem':'items'));
+  $('set').hidden=false;document.body.style.overflow='hidden';renderMembers();
+}
+function closeSet(){$('set').hidden=true;draft=null;if($('sheet').hidden)document.body.style.overflow=''}
+function setTab(s){sTab=s;document.querySelectorAll('#stabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));$('sItems').hidden=s!=='items';$('sMem').hidden=s!=='mem';$('sAcc').hidden=s!=='acc'}
+$('stabs').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(b)setTab(b.dataset.s)});
+function renderEd(){for(const l of['open','close'])$('ed_'+l).innerHTML=draft[l].map((it,i)=>`<li><input data-l="${l}" data-i="${i}" value="${esc(it.text)}" maxlength="140"><button data-a="up" data-l="${l}" data-i="${i}" aria-label="Up">↑</button><button data-a="dn" data-l="${l}" data-i="${i}" aria-label="Down">↓</button><button data-a="rm" data-l="${l}" data-i="${i}" aria-label="Delete">×</button></li>`).join('')}
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function addItem(l){const inp=$('add_'+l),v=inp.value.trim();if(!v||!draft)return;draft[l].push({id:newId(),text:v});inp.value='';renderEd();inp.focus()}
+$('sItems').addEventListener('input',e=>{const x=e.target;if(x.dataset.i!=null&&draft)draft[x.dataset.l][+x.dataset.i].text=x.value});
+$('sItems').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id.startsWith('add_')){e.preventDefault();addItem(e.target.id.slice(4))}});
+$('sItems').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||!draft)return;if(b.dataset.add)return addItem(b.dataset.add);
+  const a=b.dataset.a;if(!a)return;const arr=draft[b.dataset.l],i=+b.dataset.i;
+  if(a==='rm')arr.splice(i,1);if(a==='up'&&i>0)[arr[i-1],arr[i]]=[arr[i],arr[i-1]];if(a==='dn'&&i<arr.length-1)[arr[i+1],arr[i]]=[arr[i],arr[i+1]];renderEd();
+});
+$('setS').onclick=async()=>{
+  if(!draft)return;draft.name=$('inR').value.trim()||'KIGO';
+  for(const l of['open','close'])draft[l]=draft[l].map(x=>({id:x.id,text:x.text.trim()}));
+  if([...draft.open,...draft.close].some(x=>!x.text))return showErr('setErr',t().emptyItem);
+  F.setDoc(F.doc(db,'config','template'),draft).catch(()=>toast(t().fail,false));closeSet();toast(t().savedOk,false);
+};
+$('accSave').onclick=async()=>{const n=$('accName').value.trim();if(!n)return;try{await F.updateDoc(F.doc(db,'users',fbUser.uid),{name:n.slice(0,60)});$('accMsg').textContent=t().savedOk;$('accMsg').hidden=false}catch(x){$('accMsg').textContent=t().fail;$('accMsg').hidden=false}};
+$('sAcc').addEventListener('click',e=>{const b=e.target.closest('[data-lang]');if(b){lang=b.dataset.lang;store.set('lang',lang);applyLang()}});
+
+function renderMembers(){
+  const tt=t(),own=isOwner(),me=fbUser&&fbUser.uid,all=Object.entries(users);
+  const owners=all.filter(([,u])=>u.status==='approved'&&u.role==='owner').length;
+  const row=([id,u],btns)=>`<li><div class="who"><b>${esc(u.name||'—')}</b>${u.status==='approved'?`<span class="role${u.role==='owner'?' o':''}">${u.role==='owner'?tt.owner:tt.member}</span>`:''}${id===me?`<span class="role">${tt.you}</span>`:''}<small style="flex-basis:100%">${esc(u.email||'')}</small></div>${own&&btns?`<div class="row2">${btns}</div>`:''}</li>`;
+  const B=(a,id,label,cls='ghost')=>`<button class="btn sm ${cls}" data-act="${a}" data-uid="${esc(id)}">${label}</button>`;
+  const pend=all.filter(([,u])=>u.status==='pending');
+  $('pendBox').hidden=!own;
+  $('pendList').innerHTML=pend.length?pend.map(r=>row(r,B('approve',r[0],tt.approve,'')+B('reject',r[0],tt.reject))).join(''):`<li class="empty">${tt.noPend}</li>`;
+  const mem=all.filter(([,u])=>u.status==='approved').sort((a,b)=>(b[1].role==='owner')-(a[1].role==='owner')||String(a[1].name).localeCompare(String(b[1].name)));
+  $('memList').innerHTML=mem.map(r=>{const[id,u]=r;let b='';
+    if(u.role==='owner')b+=B('member',id,tt.makeMember);else b+=B('owner',id,tt.makeOwner);
+    if(id!==me)b+=B('remove',id,tt.remove);
+    return row(r,b)}).join('');
+  const rem=all.filter(([,u])=>u.status==='rejected');
+  $('remBox').hidden=!own||!rem.length;$('remList').innerHTML=rem.map(r=>row(r,B('approve',r[0],tt.restore))).join('');
+  $('sMem').dataset.owners=owners;
+}
+$('sMem').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act]');if(!b||!isOwner())return;
+  const id=b.dataset.uid,u=users[id]||{},a=b.dataset.act,tt=t(),ref=F.doc(db,'users',id);
+  const owners=Object.values(users).filter(x=>x.status==='approved'&&x.role==='owner').length;
+  let patch=null;
+  if(a==='approve')patch={status:'approved',approvedBy:fbUser.uid,approvedAt:F.serverTimestamp()};
+  if(a==='reject')patch={status:'rejected',role:'member'};
+  if(a==='owner'){if(!confirm(tt.confOwner(u.name||u.email)))return;patch={role:'owner'}}
+  if(a==='member'){if(owners<=1)return alert(tt.lastOwner);if(id===fbUser.uid&&!confirm(tt.confSelf))return;patch={role:'member'}}
+  if(a==='remove'){if(u.role==='owner'&&owners<=1)return alert(tt.lastOwner);if(!confirm(tt.confRemove(u.name||u.email)))return;patch={status:'rejected',role:'member'}}
+  if(!patch)return;b.disabled=true;
+  try{await F.updateDoc(ref,patch)}catch(x){toast(t().fail,false)}
+  b.disabled=false;
+});
+
+// ---------- wiring ----------
+$('cal').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)openDay(b.dataset.d)});
+$('items').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b&&!b.disabled)toggle(b.dataset.id)});
+$('seg').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(b){list=b.dataset.l;renderDay()}});
+$('prev').onclick=()=>shiftMonth(-1);$('next').onclick=()=>shiftMonth(1);
+$('todayBtn').onclick=()=>{const d=new Date();vy=d.getFullYear();vm=d.getMonth();subMonth();renderAll();openDay(todayS())};
+$('dprev').onclick=()=>shiftDay(-1);$('dnext').onclick=()=>shiftDay(1);$('dclose').onclick=closeDay;
+$('gear').onclick=()=>openSet();$('meBtn').onclick=()=>openSet('acc');$('setX').onclick=closeSet;
+addEventListener('online',()=>{online=true;renderAll()});addEventListener('offline',()=>{online=false;renderAll()});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('set').hidden)closeSet();else if(sel)closeDay()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('vApp').hidden)renderAll()});
+applyLang();
+</script>
+</body>
+</html>
